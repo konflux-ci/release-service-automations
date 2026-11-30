@@ -212,14 +212,38 @@ docs/* @writer
                     with self.assertRaises(subprocess.CalledProcessError):
                         labeler.github_api("contents", allow_not_found=True)
 
-    def test_messages_use_stderr(self) -> None:
-        with patch("sys.stderr", new_callable=io.StringIO) as stderr, patch(
-            "sys.stdout", new_callable=io.StringIO
-        ) as stdout:
+    def test_local_messages_use_stderr(self) -> None:
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
             labeler._info("Label updated")
-            labeler._warn("API request failed")
-            self.assertEqual(stderr.getvalue(), "Label updated\nWarning: API request failed\n")
+            labeler._error("API request failed")
+            self.assertEqual(stderr.getvalue(), "Label updated\nError: API request failed\n")
             self.assertEqual(stdout.getvalue(), "")
+
+    def test_actions_failure_emits_an_error_annotation(self) -> None:
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GH_TOKEN": "test-token",
+            "GH_REPO": "example/repo",
+            "PR_NUMBER": "42",
+        }
+        failure = ValueError("Only 50% of files were returned\r\nListing is incomplete")
+        with (
+            patch.dict("os.environ", environment, clear=True),
+            patch.object(labeler, "synchronize_label", side_effect=failure),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            self.assertEqual(labeler.main(), 1)
+            self.assertEqual(
+                stdout.getvalue(),
+                "::error::Unable to synchronize approval label: "
+                "Only 50%25 of files were returned%0D%0AListing is incomplete\n",
+            )
+            self.assertEqual(stderr.getvalue(), "")
 
     def test_latest_decisive_review(self) -> None:
         for state, expected in (

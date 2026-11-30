@@ -20,8 +20,12 @@ def _info(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def _warn(message: str) -> None:
-    print(f"Warning: {message}", file=sys.stderr, flush=True)
+def _error(message: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error::{escaped}", flush=True)
+    else:
+        print(f"Error: {message}", file=sys.stderr, flush=True)
 
 
 def github_api(
@@ -214,19 +218,19 @@ def main() -> int:
     """Validate required environment variables and synchronize the approval label."""
     for variable_name in ("GH_TOKEN", "GH_REPO", "PR_NUMBER"):
         if not os.environ.get(variable_name):
-            _warn(f"{variable_name} must be set")
+            _error(f"{variable_name} must be set")
             return 1
     pr_number = os.environ["PR_NUMBER"]
     if not re.fullmatch(r"[1-9][0-9]*", pr_number):
-        _warn("PR_NUMBER must be a positive integer")
+        _error("PR_NUMBER must be a positive integer")
         return 1
     try:
         synchronize_label(os.environ["GH_REPO"], pr_number)
     except subprocess.CalledProcessError as error:
-        _warn(f"GitHub API request failed (exit {error.returncode})")
+        _error(f"GitHub API request failed (exit {error.returncode})")
         return 1
     except (OSError, ValueError, KeyError, TypeError) as error:
-        _warn(f"Unable to synchronize approval label: {error}")
+        _error(f"Unable to synchronize approval label: {error}")
         return 1
     return 0
 
