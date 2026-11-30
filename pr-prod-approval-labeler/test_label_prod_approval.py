@@ -161,15 +161,42 @@ docs/* @writer
                     self.assertFalse(any("/reviews?" in c.args[0] for c in api.call_args_list))
                     self.assertFalse(any("method" in c.kwargs for c in api.call_args_list))
 
+    def test_file_type_change_counts_once(self) -> None:
+        owners = [(labeler.compile_codeowners_pattern("/src/"), True)]
+        pull_request = {"base": {"sha": "base"}, "changed_files": 1}
+        files = [
+            {"filename": "integration-tests/rp.yaml", "status": "removed"},
+            {"filename": "integration-tests/rp.yaml", "status": "added"},
+        ]
+        with (
+            patch.object(labeler, "load_codeowners", return_value=owners),
+            patch.object(labeler, "github_api", return_value=[files]),
+        ):
+            self.assertFalse(
+                labeler.requires_prod_approval("repos/example/repo", "42", pull_request)
+            )
+
     def test_incomplete_file_listing_fails(self) -> None:
         owners = [(labeler.compile_codeowners_pattern("*"), True)]
-        pull_request = {"base": {"sha": "base"}, "changed_files": 3001}
-        with patch.object(labeler, "load_codeowners", return_value=owners), \
-                patch.object(labeler, "github_api", return_value=[[{"filename": "src/a"}]]):
-            with self.assertRaisesRegex(ValueError, "incomplete"):
-                labeler.requires_prod_approval(
-                    "repos/example/repo", "42", pull_request
-                )
+        cases = [
+            (3001, [{"filename": "src/a"}]),
+            (
+                2,
+                [
+                    {"filename": "src/a", "status": "removed"},
+                    {"filename": "src/a", "status": "added"},
+                ],
+            ),
+        ]
+        for count, files in cases:
+            pull_request = {"base": {"sha": "base"}, "changed_files": count}
+            with (
+                self.subTest(count=count),
+                patch.object(labeler, "load_codeowners", return_value=owners),
+                patch.object(labeler, "github_api", return_value=[files]),
+                self.assertRaisesRegex(ValueError, "incomplete"),
+            ):
+                labeler.requires_prod_approval("repos/example/repo", "42", pull_request)
 
     def test_only_explicit_404_is_treated_as_absent(self) -> None:
         for status in ("404", "403", "500", "not-json"):

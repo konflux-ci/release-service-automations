@@ -138,8 +138,10 @@ def requires_prod_approval(
         f"{repository_endpoint}/pulls/{pr_number}/files?per_page=100", paginate=True
     )
     changed_files = [changed_file for page in file_pages for changed_file in page]
+    # A file type change can yield separate removal and addition rows for one filename.
+    filenames = {changed_file["filename"] for changed_file in changed_files}
     # GitHub caps this endpoint at 3,000 files. Never decide from an incomplete listing.
-    if len(changed_files) != pull_request["changed_files"]:
+    if len(filenames) != pull_request["changed_files"]:
         raise ValueError("Changed-file listing is incomplete; leaving labels untouched")
     for changed_file in changed_files:
         paths = [changed_file["filename"]]
