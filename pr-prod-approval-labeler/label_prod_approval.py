@@ -20,8 +20,12 @@ def _info(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def _warn(message: str) -> None:
-    print(f"Warning: {message}", file=sys.stderr, flush=True)
+def _error(message: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error::{escaped}", flush=True)
+    else:
+        print(f"Error: {message}", file=sys.stderr, flush=True)
 
 
 def github_api(
@@ -138,8 +142,10 @@ def requires_prod_approval(
         f"{repository_endpoint}/pulls/{pr_number}/files?per_page=100", paginate=True
     )
     changed_files = [changed_file for page in file_pages for changed_file in page]
+    # A file type change can yield separate removal and addition rows for one filename.
+    filenames = {changed_file["filename"] for changed_file in changed_files}
     # GitHub caps this endpoint at 3,000 files. Never decide from an incomplete listing.
-    if len(changed_files) != pull_request["changed_files"]:
+    if len(filenames) != pull_request["changed_files"]:
         raise ValueError("Changed-file listing is incomplete; leaving labels untouched")
     for changed_file in changed_files:
         paths = [changed_file["filename"]]
@@ -212,19 +218,19 @@ def main() -> int:
     """Validate required environment variables and synchronize the approval label."""
     for variable_name in ("GH_TOKEN", "GH_REPO", "PR_NUMBER"):
         if not os.environ.get(variable_name):
-            _warn(f"{variable_name} must be set")
+            _error(f"{variable_name} must be set")
             return 1
     pr_number = os.environ["PR_NUMBER"]
     if not re.fullmatch(r"[1-9][0-9]*", pr_number):
-        _warn("PR_NUMBER must be a positive integer")
+        _error("PR_NUMBER must be a positive integer")
         return 1
     try:
         synchronize_label(os.environ["GH_REPO"], pr_number)
     except subprocess.CalledProcessError as error:
-        _warn(f"GitHub API request failed (exit {error.returncode})")
+        _error(f"GitHub API request failed (exit {error.returncode})")
         return 1
     except (OSError, ValueError, KeyError, TypeError) as error:
-        _warn(f"Unable to synchronize approval label: {error}")
+        _error(f"Unable to synchronize approval label: {error}")
         return 1
     return 0
 

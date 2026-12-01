@@ -161,15 +161,42 @@ docs/* @writer
                     self.assertFalse(any("/reviews?" in c.args[0] for c in api.call_args_list))
                     self.assertFalse(any("method" in c.kwargs for c in api.call_args_list))
 
+    def test_file_type_change_counts_once(self) -> None:
+        owners = [(labeler.compile_codeowners_pattern("/src/"), True)]
+        pull_request = {"base": {"sha": "base"}, "changed_files": 1}
+        files = [
+            {"filename": "integration-tests/rp.yaml", "status": "removed"},
+            {"filename": "integration-tests/rp.yaml", "status": "added"},
+        ]
+        with (
+            patch.object(labeler, "load_codeowners", return_value=owners),
+            patch.object(labeler, "github_api", return_value=[files]),
+        ):
+            self.assertFalse(
+                labeler.requires_prod_approval("repos/example/repo", "42", pull_request)
+            )
+
     def test_incomplete_file_listing_fails(self) -> None:
         owners = [(labeler.compile_codeowners_pattern("*"), True)]
-        pull_request = {"base": {"sha": "base"}, "changed_files": 3001}
-        with patch.object(labeler, "load_codeowners", return_value=owners), \
-                patch.object(labeler, "github_api", return_value=[[{"filename": "src/a"}]]):
-            with self.assertRaisesRegex(ValueError, "incomplete"):
-                labeler.requires_prod_approval(
-                    "repos/example/repo", "42", pull_request
-                )
+        cases = [
+            (3001, [{"filename": "src/a"}]),
+            (
+                2,
+                [
+                    {"filename": "src/a", "status": "removed"},
+                    {"filename": "src/a", "status": "added"},
+                ],
+            ),
+        ]
+        for count, files in cases:
+            pull_request = {"base": {"sha": "base"}, "changed_files": count}
+            with (
+                self.subTest(count=count),
+                patch.object(labeler, "load_codeowners", return_value=owners),
+                patch.object(labeler, "github_api", return_value=[files]),
+                self.assertRaisesRegex(ValueError, "incomplete"),
+            ):
+                labeler.requires_prod_approval("repos/example/repo", "42", pull_request)
 
     def test_only_explicit_404_is_treated_as_absent(self) -> None:
         for status in ("404", "403", "500", "not-json"):
@@ -185,14 +212,38 @@ docs/* @writer
                     with self.assertRaises(subprocess.CalledProcessError):
                         labeler.github_api("contents", allow_not_found=True)
 
-    def test_messages_use_stderr(self) -> None:
-        with patch("sys.stderr", new_callable=io.StringIO) as stderr, patch(
-            "sys.stdout", new_callable=io.StringIO
-        ) as stdout:
+    def test_local_messages_use_stderr(self) -> None:
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
             labeler._info("Label updated")
-            labeler._warn("API request failed")
-            self.assertEqual(stderr.getvalue(), "Label updated\nWarning: API request failed\n")
+            labeler._error("API request failed")
+            self.assertEqual(stderr.getvalue(), "Label updated\nError: API request failed\n")
             self.assertEqual(stdout.getvalue(), "")
+
+    def test_actions_failure_emits_an_error_annotation(self) -> None:
+        environment = {
+            "GITHUB_ACTIONS": "true",
+            "GH_TOKEN": "test-token",
+            "GH_REPO": "example/repo",
+            "PR_NUMBER": "42",
+        }
+        failure = ValueError("Only 50% of files were returned\r\nListing is incomplete")
+        with (
+            patch.dict("os.environ", environment, clear=True),
+            patch.object(labeler, "synchronize_label", side_effect=failure),
+            patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            self.assertEqual(labeler.main(), 1)
+            self.assertEqual(
+                stdout.getvalue(),
+                "::error::Unable to synchronize approval label: "
+                "Only 50%25 of files were returned%0D%0AListing is incomplete\n",
+            )
+            self.assertEqual(stderr.getvalue(), "")
 
     def test_latest_decisive_review(self) -> None:
         for state, expected in (
