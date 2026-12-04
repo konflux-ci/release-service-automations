@@ -38,7 +38,7 @@ users:
   seanconroy2021:
     slack_id: "sconroy"
     notify: false
-    assign: true
+    assign: false
   swickersh:
     slack_id: "swickers"
     notify: true
