@@ -14,10 +14,6 @@ users:
   happybhati:
     slack_id: "hbhati"
     notify: true
-    assign: true
-  jinqi7:
-    slack_id: "jinqi"
-    notify: false
     assign: false
   johnbieren:
     slack_id: "jbieren"
@@ -38,7 +34,7 @@ users:
   seanconroy2021:
     slack_id: "sconroy"
     notify: false
-    assign: true
+    assign: false
   swickersh:
     slack_id: "swickers"
     notify: true
