@@ -30,7 +30,7 @@ users:
   querti:
     slack_id: "lgallovi"
     notify: false
-    assign: true
+    assign: false
   seanconroy2021:
     slack_id: "sconroy"
     notify: false
