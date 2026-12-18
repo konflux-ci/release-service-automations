@@ -22,7 +22,7 @@ users:
   midnightercz:
     slack_id: "jluza"
     notify: false
-    assign: true
+    assign: false
   mmalina:
     slack_id: "mmalina"
     notify: false
@@ -42,4 +42,4 @@ users:
   theflockers:
     slack_id: "lmendes"
     notify: true
-    assign: true
+    assign: false
